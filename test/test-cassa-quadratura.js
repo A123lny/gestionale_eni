@@ -221,6 +221,11 @@ check('importo sempre positivo', Q.versoDifferenza(-50).importo === 50);
 const cassaSrc2 = fs.readFileSync(P + 'js/modules/cassa.js', 'utf8');
 check('il riquadro mostra la differenza a parole, non col segno',
   /numeroEl\.textContent = numero/.test(cassaSrc2));
+// Regola chiesta dal titolare: se mancano soldi si scrive "mancano X €",
+// se ce ne sono di piu' "ci sono X € in piu'". Mai "in meno" ne' il segno.
+check('quando mancano soldi si scrive "mancano"', /'MANCANO ' \+ euro/.test(cassaSrc2) && /'mancano ' \+ euro/.test(cassaSrc2));
+check('quando ci sono soldi in piu si scrive "CI SONO ... IN PIU"', /'CI SONO ' \+ euro \+ ' IN PIÙ'/.test(cassaSrc2));
+check('nessun "in meno" ambiguo', !/in meno/.test(cassaSrc2));
 check('lo storico usa le parole', (cassaSrc2.match(/_diffAParole\(/g) || []).length >= 3);
 
 // ---------------------------------------------------------------

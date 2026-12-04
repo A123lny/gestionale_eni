@@ -1142,7 +1142,7 @@ ENI.Modules.Cassa = (function() {
         var limite = ENI.UI.formatValuta(soglie.attenzione);
         var inPiu  = v.verso === 'in_piu';
         var notaPrezzo = (esitoPrezzo.cambio && !esitoPrezzo.correzioneApplicata)
-            ? '<br><em>Oggi il prezzo del carburante è cambiato, per questo il limite normale sale a ' + limite + '.</em>'
+            ? '<br><em>Quel giorno il prezzo del carburante è cambiato, per questo il limite normale sale a ' + limite + '.</em>'
             : '';
 
         var titolo, classe, azioni = '', numero = '';
@@ -1157,7 +1157,7 @@ ENI.Modules.Cassa = (function() {
                 ? 'Tra incassi e crediti hai <strong>' + euro + ' in più</strong> di quello che hai venduto. ' +
                   'Fino a ' + limite + ' è normale: sei di poco sopra, quindi probabilmente è tutto a posto. ' +
                   'Se vuoi controllare, guarda che nessuna chiusura POS e nessun credito sia stato inserito due volte.'
-                : 'Tra incassi e crediti hai <strong>' + euro + ' in meno</strong> di quello che hai venduto. ' +
+                : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto (contando anche i crediti). ' +
                   'Fino a ' + limite + ' è normale: sei di poco sopra. ' +
                   'Controlla di aver inserito tutte le chiusure POS e tutti i crediti.';
             azioni += notaPrezzo;
@@ -1177,7 +1177,7 @@ ENI.Modules.Cassa = (function() {
                   '<li>i contanti sono stati contati bene?</li>';
             azioni = (inPiu
                     ? 'Tra incassi e crediti hai <strong>' + euro + ' in più</strong> di quello che hai venduto. '
-                    : 'Tra incassi e crediti hai <strong>' + euro + ' in meno</strong> di quello che hai venduto. ') +
+                    : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto (contando anche i crediti). ') +
                 'È molto oltre il normale (fino a ' + limite + '). Controlla:' +
                 '<ul style="display:inline-block; text-align:left; margin:6px 0 0 0; padding-left:18px;">' +
                     voci +
@@ -1209,7 +1209,7 @@ ENI.Modules.Cassa = (function() {
                 '</tr>';
             };
             var esito = v.verso === 'pari' ? 'tutto torna'
-                      : inPiu ? euro + ' in più' : euro + ' in meno';
+                      : inPiu ? euro + ' in più' : 'mancano ' + euro;
             if (stato === 'regolare' && v.verso !== 'pari') esito += ' (normale fino a ' + limite + ')';
             formEl.innerHTML =
                 '<table style="margin:6px auto 0; border-collapse:collapse;">' +
