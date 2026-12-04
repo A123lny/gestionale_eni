@@ -166,7 +166,7 @@ check('il totale carburante passa dai calcoli corretti in schermata E in salvata
 check('il vecchio allarme quotidiano Ammanco/Eccedenza e sparito',
   !/diffStato/.test(cassaSrc));
 check('la guida in-app non promette piu che la cassa quadri',
-  /non quadra mai al centesimo/.test(cassaSrc));
+  /non (quadra|torna) mai al centesimo/i.test(cassaSrc));
 check('esiste il giudizio della giornata', /_mostraGiudizioDifferenza\(/.test(cassaSrc));
 
 // Il progressivo del mese e dell'anno c'era, ed e' stato TOLTO su richiesta del
@@ -205,6 +205,23 @@ const migr = fs.readFileSync(P + 'supabase/migrations/20260916_cassa_litri_prezz
 check('la migration aggiunge le tre colonne',
   (migr.match(/add column if not exists/g) || []).length === 3);
 check('le colonne sono nullable (nessun NOT NULL)', !/not null/i.test(migr));
+
+// ---------------------------------------------------------------
+console.log('\n--- differenza a parole ---');
+// differenza = venduto - incassato - crediti: negativa = soldi IN PIU'
+const vp = Q.versoDifferenza(13291.82 - 12008.95 - 1584.87);
+check('-302 -> in piu', vp.verso === 'in_piu' && vicino(vp.importo, 302), JSON.stringify(vp));
+const vm2 = Q.versoDifferenza(150);
+check('+150 -> mancano', vm2.verso === 'mancano' && vicino(vm2.importo, 150), JSON.stringify(vm2));
+check('0 -> pari', Q.versoDifferenza(0).verso === 'pari');
+check('mezzo centesimo -> pari', Q.versoDifferenza(-0.004).verso === 'pari');
+check('null -> pari', Q.versoDifferenza(null).verso === 'pari');
+check('importo sempre positivo', Q.versoDifferenza(-50).importo === 50);
+
+const cassaSrc2 = fs.readFileSync(P + 'js/modules/cassa.js', 'utf8');
+check('il riquadro mostra la differenza a parole, non col segno',
+  /numeroEl\.textContent = numero/.test(cassaSrc2));
+check('lo storico usa le parole', (cassaSrc2.match(/_diffAParole\(/g) || []).length >= 3);
 
 // ---------------------------------------------------------------
 console.log('\n' + pass + ' passati, ' + fail + ' falliti');

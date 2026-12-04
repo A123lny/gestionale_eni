@@ -88,13 +88,15 @@ ENI.Modules.Cassa = (function() {
         var body =
             '<div style="max-height:65vh; overflow-y:auto; padding-right:6px;">' +
             '<div class="text-sm text-muted" style="margin-bottom:16px;">La <strong>Data conteggio</strong> è il <strong>giorno precedente</strong> (la chiusura si fa il giorno dopo).<br><br>' +
-                '<strong>La cassa non quadra mai al centesimo, ed è normale.</strong> Il venduto carburante arriva dallo scontrino della sera, che conta <em>tutti</em> i litri della giornata a <em>un solo</em> prezzo. Gli incassi invece sono soldi veri: il giorno che il prezzo cambia, i due numeri misurano cose diverse.<br>' +
-                'Su sei mesi le differenze si annullano: −340 € su 2.481.271 € di venduto. <strong>I soldi non mancano.</strong><br><br>' +
-                'Per questo la cassa non segnala un ammanco ogni giorno, ma dà un giudizio:<br>' +
-                '• <strong style="color:#166534;">Cassa regolare</strong> → la differenza è dentro l\'oscillazione normale, non c\'è niente da cercare.<br>' +
-                '• <strong style="color:#92400E;">Da controllare</strong> → fuori dal solito. Vale la pena ricontrollare le chiusure POS.<br>' +
-                '• <strong style="color:#991B1B;">Differenza anomala</strong> → qui c\'è quasi sempre un problema vero: una chiusura POS non inserita, litri battuti male, un rifornimento preso in conto.<br><br>' +
-                'Se il prezzo è cambiato in giornata puoi indicare, sotto il carburante, quanti litri erano già stati venduti al prezzo vecchio: il venduto viene corretto e la soglia si stringe. È facoltativo.' +
+                '<strong>Come si controlla la cassa:</strong> quello che hai incassato (contanti, POS, buoni) più i crediti deve essere uguale a quello che hai venduto.<br>' +
+                '• Se risulta di più, la cassa scrive <strong>"X € in più"</strong>.<br>' +
+                '• Se risulta di meno, scrive <strong>"mancano X €"</strong>.<br><br>' +
+                '<strong>Non torna mai al centesimo, ed è normale.</strong> Lo scontrino della sera conta tutti i litri del giorno a un solo prezzo, mentre gli incassi sono soldi veri. Quando il prezzo del carburante cambia durante il giorno, i due numeri non coincidono. In sei mesi queste differenze si sono compensate: <strong>i soldi non mancano.</strong><br><br>' +
+                'Per questo la cassa ti dà un giudizio:<br>' +
+                '• <strong style="color:#166534;">Cassa regolare</strong> → differenza fino a 300 € (600 € se il prezzo è cambiato). Non c\'è niente da cercare.<br>' +
+                '• <strong style="color:#92400E;">Da controllare</strong> → un po\' oltre il limite. Probabilmente è tutto a posto, ma conviene ricontrollare chiusure POS e crediti.<br>' +
+                '• <strong style="color:#991B1B;">Differenza anomala</strong> → molto oltre il limite. Quasi sempre c\'è un errore: una chiusura POS dimenticata o inserita due volte, litri battuti male, un rifornimento a credito non registrato.<br><br>' +
+                'Se il prezzo è cambiato durante il giorno puoi scrivere, sotto il carburante, quanti litri erano già stati venduti al prezzo vecchio: il conto diventa più preciso. È facoltativo.' +
             '</div>' +
 
             blocco('⛽', 'Venduto Carburante',
@@ -1132,33 +1134,65 @@ ENI.Modules.Cassa = (function() {
         var statoEl  = document.getElementById('diff-stato');
         var formEl   = document.getElementById('diff-formula');
 
-        var titolo, classe, azioni = '';
+        // La differenza detta a parole: "ci sono X € in più" / "mancano X €".
+        // Il vecchio "€ -302,00" faceva pensare a un ammanco quando invece
+        // i soldi erano di piu'.
+        var v      = Q.versoDifferenza(differenza);
+        var euro   = ENI.UI.formatValuta(v.importo);
+        var limite = ENI.UI.formatValuta(soglie.attenzione);
+        var inPiu  = v.verso === 'in_piu';
+        var notaPrezzo = (esitoPrezzo.cambio && !esitoPrezzo.correzioneApplicata)
+            ? '<br><em>Oggi il prezzo del carburante è cambiato, per questo il limite normale sale a ' + limite + '.</em>'
+            : '';
+
+        var titolo, classe, azioni = '', numero = '';
         if (stato === 'regolare') {
             titolo = '✅ CASSA REGOLARE';
             classe = 'ok';
         } else if (stato === 'attenzione') {
             titolo = '⚠️ DA CONTROLLARE';
             classe = 'warning';
-            azioni = 'Fuori dal solito, ma non tanto da essere per forza un errore. ' +
-                     'Vale la pena ricontrollare le chiusure POS.';
+            numero = inPiu ? euro + ' IN PIÙ' : 'MANCANO ' + euro;
+            azioni = inPiu
+                ? 'Risultano <strong>' + euro + ' in più</strong> di quello che hai venduto. ' +
+                  'Fino a ' + limite + ' è normale, qui sei poco sopra. ' +
+                  'Di solito è qualcosa inserito due volte: controlla che nessuna chiusura POS ' +
+                  'e nessun credito sia stato inserito due volte.'
+                : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto. ' +
+                  'Fino a ' + limite + ' è normale, qui sei poco sopra. ' +
+                  'Controlla di aver inserito tutte le chiusure POS e tutti i crediti.';
+            azioni += notaPrezzo;
         } else {
             titolo = '⛔ DIFFERENZA ANOMALA';
             classe = 'danger';
+            numero = inPiu ? euro + ' IN PIÙ' : 'MANCANO ' + euro;
             // L'elenco resta allineato a sinistra dentro un blocco centrato:
             // centrare le voci di un elenco puntato le rende illeggibili.
-            azioni = 'Molto fuori dal normale. Controlla:' +
+            var voci = inPiu
+                ? '<li>una chiusura POS è stata inserita <strong>due volte</strong> o con l\'importo sbagliato?</li>' +
+                  '<li>un cliente segnato <strong>a credito</strong> che invece ha pagato subito?</li>' +
+                  '<li>i litri corrispondono allo scontrino della sera?</li>'
+                : '<li>sono state inserite <strong>tutte</strong> le chiusure POS?</li>' +
+                  '<li>ci sono rifornimenti presi <strong>a credito</strong> e non registrati?</li>' +
+                  '<li>i litri corrispondono allo scontrino della sera?</li>' +
+                  '<li>i contanti sono stati contati bene?</li>';
+            azioni = (inPiu
+                    ? 'Risultano <strong>' + euro + ' in più</strong> di quello che hai venduto. '
+                    : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto. ') +
+                'È molto oltre il normale (' + limite + '). Controlla:' +
                 '<ul style="display:inline-block; text-align:left; margin:6px 0 0 0; padding-left:18px;">' +
-                    '<li>sono state inserite <strong>tutte</strong> le chiusure POS?</li>' +
-                    '<li>i litri corrispondono allo scontrino della sera?</li>' +
-                    '<li>ci sono rifornimenti presi in conto e non registrati?</li>' +
-                '</ul>';
+                    voci +
+                '</ul>' + notaPrezzo;
         }
 
         if (box)     box.className = 'cassa-differenza cassa-totale-sticky ' + classe;
         if (statoEl) statoEl.textContent = titolo;
 
         // Il numero grande compare solo quando significa qualcosa.
-        if (numeroEl) numeroEl.hidden = (stato === 'regolare');
+        if (numeroEl) {
+            numeroEl.textContent = numero;
+            numeroEl.hidden = (stato === 'regolare');
+        }
         if (azioniEl) {
             azioniEl.innerHTML = azioni;
             azioniEl.hidden = !azioni;
@@ -1167,12 +1201,14 @@ ENI.Modules.Cassa = (function() {
         if (formEl) {
             var riga = 'Venduto ' + ENI.UI.formatValuta(totVenduto) +
                        '  ·  Incassato ' + ENI.UI.formatValuta(totIncassato);
-            if (totCrediti) riga += '  ·  Crediti ' + ENI.UI.formatValuta(totCrediti);
+            if (totCrediti) {
+                riga += ' + Crediti ' + ENI.UI.formatValuta(totCrediti) +
+                        ' = ' + ENI.UI.formatValuta(totIncassato + totCrediti);
+            }
             if (stato === 'regolare') {
-                riga += '  ·  differenza ' + ENI.UI.formatValuta(differenza);
-                if (esitoPrezzo.cambio && !esitoPrezzo.correzioneApplicata) {
-                    riga += ' (oggi il prezzo è cambiato: lo scarto è normalmente più largo)';
-                }
+                riga += '  ·  ' + (v.verso === 'pari' ? 'tutto torna'
+                        : inPiu ? euro + ' in più' : 'mancano ' + euro) +
+                        ' (normale fino a ' + limite + ')';
             }
             formEl.textContent = riga;
         }
@@ -1564,7 +1600,7 @@ ENI.Modules.Cassa = (function() {
                     : '<span class="badge ' + (r.stato === 'chiusa' ? 'badge-scaduto' : 'badge-incassato') + '">' + r.stato + '</span>';
                 var diffCell = isBozza
                     ? '<span class="text-muted">—</span>'
-                    : '<span style="' + diffStyle + ' font-weight:600;">' + ENI.UI.formatValuta(r.differenza) + '</span>';
+                    : '<span style="' + diffStyle + ' font-weight:600;">' + _diffAParole(r.differenza) + '</span>';
 
                 html += '<tr class="storico-row" data-data="' + r.data + '" style="cursor:pointer;' + (isBozza ? 'opacity:0.7;' : '') + '" title="Clicca per aprire">' +
                     '<td>' + ENI.UI.formatDataCompleta(r.data) + '</td>' +
@@ -1582,7 +1618,7 @@ ENI.Modules.Cassa = (function() {
                     '<td><strong>' + ENI.UI.formatValuta(totVendutoMese) + '</strong></td>' +
                     '<td><strong>' + ENI.UI.formatValuta(totIncassatoMese) + '</strong></td>' +
                     '<td style="color:var(--color-danger);"><strong>' + ENI.UI.formatValuta(totSpeseMese) + '</strong></td>' +
-                    '<td><strong>' + ENI.UI.formatValuta(totDiffMese) + '</strong></td>' +
+                    '<td><strong>' + _diffAParole(totDiffMese) + '</strong></td>' +
                     '<td></td>' +
                 '</tr></tfoot>' +
                 '</table></div>';
@@ -1615,6 +1651,15 @@ ENI.Modules.Cassa = (function() {
      * mese). Quando manca si usa la soglia larga, per non colorare di rosso una
      * giornata che magari aveva solo avuto un cambio prezzo.
      */
+    /** "€ 302,00 in più" / "mancano € 302,00" / "€ 0,00": niente segni da interpretare. */
+    function _diffAParole(differenza) {
+        var v = ENI.CassaQuadratura.versoDifferenza(differenza);
+        var euro = ENI.UI.formatValuta(v.importo);
+        if (v.verso === 'in_piu')  return euro + ' in più';
+        if (v.verso === 'mancano') return 'mancano ' + euro;
+        return euro;
+    }
+
     function _statoRigaStorico(riga, precedente) {
         var Q = ENI.CassaQuadratura;
         var cambio = true, corretta = false;

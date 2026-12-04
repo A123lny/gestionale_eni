@@ -168,7 +168,22 @@
         return { totale: tot, giorni: n };
     }
 
+    /**
+     * La differenza detta a parole, senza segni da interpretare.
+     * differenza = venduto - incassato - crediti, quindi:
+     *   negativa -> ci sono piu' soldi del venduto  ('in_piu')
+     *   positiva -> ne mancano                       ('mancano')
+     * Sotto il mezzo centesimo e' pari.
+     */
+    function versoDifferenza(differenza) {
+        var d = num(differenza);
+        var importo = Math.abs(d);
+        if (importo < 0.005) return { verso: 'pari', importo: 0 };
+        return { verso: d < 0 ? 'in_piu' : 'mancano', importo: importo };
+    }
+
     ENI.CassaQuadratura = {
+        versoDifferenza: versoDifferenza,
         PRODOTTI: PRODOTTI,
         TOLLERANZA_PREZZO: TOLLERANZA_PREZZO,
         SOGLIE_PREZZO_FERMO: SOGLIE_PREZZO_FERMO,
