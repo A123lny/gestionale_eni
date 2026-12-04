@@ -1152,20 +1152,19 @@ ENI.Modules.Cassa = (function() {
         } else if (stato === 'attenzione') {
             titolo = '⚠️ DA CONTROLLARE';
             classe = 'warning';
-            numero = inPiu ? euro + ' IN PIÙ' : 'MANCANO ' + euro;
+            numero = inPiu ? 'CI SONO ' + euro + ' IN PIÙ' : 'MANCANO ' + euro;
             azioni = inPiu
-                ? 'Risultano <strong>' + euro + ' in più</strong> di quello che hai venduto. ' +
-                  'Fino a ' + limite + ' è normale, qui sei poco sopra. ' +
-                  'Di solito è qualcosa inserito due volte: controlla che nessuna chiusura POS ' +
-                  'e nessun credito sia stato inserito due volte.'
-                : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto. ' +
-                  'Fino a ' + limite + ' è normale, qui sei poco sopra. ' +
+                ? 'Tra incassi e crediti hai <strong>' + euro + ' in più</strong> di quello che hai venduto. ' +
+                  'Fino a ' + limite + ' è normale: sei di poco sopra, quindi probabilmente è tutto a posto. ' +
+                  'Se vuoi controllare, guarda che nessuna chiusura POS e nessun credito sia stato inserito due volte.'
+                : 'Tra incassi e crediti hai <strong>' + euro + ' in meno</strong> di quello che hai venduto. ' +
+                  'Fino a ' + limite + ' è normale: sei di poco sopra. ' +
                   'Controlla di aver inserito tutte le chiusure POS e tutti i crediti.';
             azioni += notaPrezzo;
         } else {
             titolo = '⛔ DIFFERENZA ANOMALA';
             classe = 'danger';
-            numero = inPiu ? euro + ' IN PIÙ' : 'MANCANO ' + euro;
+            numero = inPiu ? 'CI SONO ' + euro + ' IN PIÙ' : 'MANCANO ' + euro;
             // L'elenco resta allineato a sinistra dentro un blocco centrato:
             // centrare le voci di un elenco puntato le rende illeggibili.
             var voci = inPiu
@@ -1177,9 +1176,9 @@ ENI.Modules.Cassa = (function() {
                   '<li>i litri corrispondono allo scontrino della sera?</li>' +
                   '<li>i contanti sono stati contati bene?</li>';
             azioni = (inPiu
-                    ? 'Risultano <strong>' + euro + ' in più</strong> di quello che hai venduto. '
-                    : '<strong>Mancano ' + euro + '</strong> rispetto a quello che hai venduto. ') +
-                'È molto oltre il normale (' + limite + '). Controlla:' +
+                    ? 'Tra incassi e crediti hai <strong>' + euro + ' in più</strong> di quello che hai venduto. '
+                    : 'Tra incassi e crediti hai <strong>' + euro + ' in meno</strong> di quello che hai venduto. ') +
+                'È molto oltre il normale (fino a ' + limite + '). Controlla:' +
                 '<ul style="display:inline-block; text-align:left; margin:6px 0 0 0; padding-left:18px;">' +
                     voci +
                 '</ul>' + notaPrezzo;
@@ -1198,19 +1197,28 @@ ENI.Modules.Cassa = (function() {
             azioniEl.hidden = !azioni;
         }
 
+        // Il conto scritto in colonna, come su un foglio: si legge dall'alto
+        // in basso e l'ultima riga dice a parole come e' finita.
+        // Solo importi formattati, nessun testo inserito dall'utente.
         if (formEl) {
-            var riga = 'Venduto ' + ENI.UI.formatValuta(totVenduto) +
-                       '  ·  Incassato ' + ENI.UI.formatValuta(totIncassato);
-            if (totCrediti) {
-                riga += ' + Crediti ' + ENI.UI.formatValuta(totCrediti) +
-                        ' = ' + ENI.UI.formatValuta(totIncassato + totCrediti);
-            }
-            if (stato === 'regolare') {
-                riga += '  ·  ' + (v.verso === 'pari' ? 'tutto torna'
-                        : inPiu ? euro + ' in più' : 'mancano ' + euro) +
-                        ' (normale fino a ' + limite + ')';
-            }
-            formEl.textContent = riga;
+            var fv = ENI.UI.formatValuta;
+            var rigaConto = function(etichetta, valore, forte) {
+                return '<tr' + (forte ? ' style="font-weight:700; border-top:1px solid currentColor;"' : '') + '>' +
+                    '<td style="text-align:left; padding:1px 12px 1px 0;">' + etichetta + '</td>' +
+                    '<td style="text-align:right; padding:1px 0; white-space:nowrap;">' + valore + '</td>' +
+                '</tr>';
+            };
+            var esito = v.verso === 'pari' ? 'tutto torna'
+                      : inPiu ? euro + ' in più' : euro + ' in meno';
+            if (stato === 'regolare' && v.verso !== 'pari') esito += ' (normale fino a ' + limite + ')';
+            formEl.innerHTML =
+                '<table style="margin:6px auto 0; border-collapse:collapse;">' +
+                    rigaConto('Hai venduto', fv(totVenduto)) +
+                    rigaConto('Hai incassato (contanti, POS, carte, buoni)', fv(totIncassato)) +
+                    (totCrediti ? rigaConto('Crediti (da incassare)', fv(totCrediti)) : '') +
+                    (totCrediti ? rigaConto('Incassato + crediti', fv(totIncassato + totCrediti), true) : '') +
+                    rigaConto('Differenza', esito, true) +
+                '</table>';
         }
     }
 
