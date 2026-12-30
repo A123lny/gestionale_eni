@@ -16,3 +16,14 @@ print-server/.env
 *.local
 backups/
 _scripts_local/
+
+# File bancari, rubriche e dati dei clienti: solo in locale
+*.car
+/*.csv
+/RID_*.xml
+assets/*.csv
+assets/*.xml
+supabase/migrations/011_update_modalita_pagamento.sql
+supabase/migrations/012b_import_mandati_rid.sql
+supabase/migrations/012c_import_banche_riba.sql
+scripts/parse_riba_legacy.py
