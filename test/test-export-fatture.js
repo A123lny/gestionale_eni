@@ -42,6 +42,23 @@ const tipi = rr => rr.map(r => r.tipo_riga).join(',');
 const prep = (ff) => X.prepara([].concat(ff));
 const codici = p => p.problemi.map(x => x.codice).join(',');
 
+console.log('\n--- fatture emesse prima dell\'obbligo ---');
+{
+  const m = (data, extra) => fattura(Object.assign({ tipo: 'MANUALE', data_emissione: data, totale: '10.00', righe: [riga('x', '10.00', 'ALTRO')] }, extra));
+  const senzaIndirizzo = cliente({ sede_legale_cap: null });
+  const q = X.prepara([m('2026-12-09', { cliente: senzaIndirizzo }), m('2026-12-28'), m('2026-12-29'), m('2026-12-02', { stato: 'ANNULLATA' }),
+    fattura({ totale: '10.00', righe: [riga('Carburanti Dicembre 2026', '10.00')], movimenti: [mov('10.00')] })], X.INIZIO);
+  eq('entrano dal 29 in poi, piu\' le ENI emesse a gennaio', q.fatture.length, 2);
+  eq('quelle prima restano in elenco', q.prima.length, 2);
+  eq('non bloccano e non avvisano', q.problemi.length, 0);
+  eq('totale solo di quelle inviate', q.totaleCent, 2000);
+  eq('una bozza vecchia resta da sistemare', X.prepara([m('2026-12-09', { stato: 'BOZZA' })], X.INIZIO).bloccanti, 1);
+  eq('senza data di inizio entrano tutte', X.prepara([m('2026-11-09')]).fatture.length, 1);
+  eq('novembre: solo prova', X.soloProva(11, 2026), true);
+  eq('dicembre: file vero', X.soloProva(12, 2026), false);
+  eq('gennaio 2027: file vero', X.soloProva(1, 2027), false);
+}
+
 console.log('\n--- COE ---');
 [['NSM12345', 'SM12345'], ['ASM12345', 'SM12345'], ['sm12345', 'SM12345'], [' SM 12345 ', 'SM12345'], ['N12121', 'SM12121'],
  ['SM.1234', 'SM1234'], ['SM1234', 'SM1234'], ['1234', 'SM1234'], ['SM00123', 'SM00123'], ['P', ''], ['N', ''], ['NSM', ''],

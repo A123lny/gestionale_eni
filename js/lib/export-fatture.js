@@ -14,6 +14,10 @@
 
     var ENI = global.ENI = global.ENI || {};
 
+    // Da questo giorno la stazione emette in elettronico: le fatture con data di
+    // emissione precedente non si inviano (risulterebbero due volte).
+    var INIZIO = '2026-12-29';
+
     // Ordine delle colonne nel file: per cambiare il tracciato basta questo elenco.
     var COLONNE = [
         // fattura
@@ -154,14 +158,22 @@
      *   fatture   -> fatture che entrano nel file
      *   problemi  -> { fattura, codice, testo, blocca } da correggere prima dell'invio
      *   italiani  -> fatture escluse perche' il cliente ha partita IVA italiana
+     *   prima     -> fatture escluse perche' emesse prima di "dal" (facoltativo)
      */
-    function prepara(fatture) {
+    function prepara(fatture, dal) {
         var tutte = (fatture || []).filter(function(f) { return f.tipo_documento === 'FATTURA'; });
-        var res = { righe: [], fatture: [], problemi: [], italiani: [], totaleCent: 0, bloccanti: 0, avvisi: 0 };
+        var res = { righe: [], fatture: [], problemi: [], italiani: [], prima: [], totaleCent: 0, bloccanti: 0, avvisi: 0 };
 
         function problema(f, codice, testo, blocca) {
             res.problemi.push({ fattura: f, codice: codice, testo: testo, blocca: blocca });
             if (blocca) res.bloccanti++; else res.avvisi++;
+        }
+        if (dal) {
+            tutte = tutte.filter(function(f) {
+                if (f.data_emissione >= dal || !(_valida(f) || f.stato === 'ANNULLATA')) return true;
+                if (_valida(f)) res.prima.push(f);
+                return false;
+            });
         }
         var usati = {};
         tutte.forEach(function(f) {
@@ -278,7 +290,12 @@
         };
     }
 
+    // Mese finito prima dell'inizio: si puo' scaricare solo la prova.
+    function soloProva(mese, anno) { return periodo(mese, anno).al <= INIZIO; }
+
     ENI.ExportFatture = {
+        INIZIO: INIZIO,
+        soloProva: soloProva,
         COLONNE: COLONNE,
         normalizzaCoe: normalizzaCoe,
         coeValido: coeValido,

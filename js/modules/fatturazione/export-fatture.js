@@ -60,7 +60,8 @@ ENI.Fatturazione.ExportFatture = (function() {
                 ENI.API.getFattureApertePrima(_sel.mese, _sel.anno)
             ]);
             if (giro !== _caricamento || !document.body.contains(box)) return;
-            _prep = ENI.ExportFatture.prepara(ris[0]);
+            // Nei mesi prima dell'inizio il file serve solo per le prove: ci sono tutte
+            _prep = ENI.ExportFatture.prepara(ris[0], ENI.ExportFatture.soloProva(_sel.mese, _sel.anno) ? null : ENI.ExportFatture.INIZIO);
             box.innerHTML = _html(_prep, ris[1]);
             _attach(box);
         } catch(e) {
@@ -77,9 +78,12 @@ ENI.Fatturazione.ExportFatture = (function() {
 
     function _html(p, aperte) {
         var periodo = MESI[_sel.mese - 1] + ' ' + _sel.anno;
-        var bloccato = p.bloccanti > 0 || !p.fatture.length;
+        var soloProva = ENI.ExportFatture.soloProva(_sel.mese, _sel.anno);
+        var bloccato = soloProva || p.bloccanti > 0 || !p.fatture.length;
         var stato;
-        if (p.bloccanti) {
+        if (soloProva) {
+            stato = 'Mese prima della fatturazione elettronica (dal 29/12/2026): si scarica solo la prova.';
+        } else if (p.bloccanti) {
             stato = '<strong class="text-danger">' + p.bloccanti +
                 (p.bloccanti === 1 ? ' cosa da correggere' : ' cose da correggere') + ' prima di poter scaricare il file.</strong>';
         } else if (!p.fatture.length) {
@@ -103,7 +107,8 @@ ENI.Fatturazione.ExportFatture = (function() {
                 return { fattura: f, codice: 'aperta', blocca: false,
                     testo: f.stato === 'BOZZA' ? 'Mai emessa: è ancora una bozza' : 'In attesa: manca la modalità di pagamento' };
             })) +
-            _italiani(p.italiani);
+            _fuori('Emesse prima del 29/12/2026, fuori dal file', p.prima) +
+            _fuori('Clienti italiani, fuori dal file', p.italiani);
     }
 
     function _tabella(titolo, voci) {
@@ -132,9 +137,9 @@ ENI.Fatturazione.ExportFatture = (function() {
             '" data-ef-anno="' + ENI.UI.escapeHtml(f.anno) + '">Apri fattura</button>';
     }
 
-    function _italiani(lista) {
+    function _fuori(titolo, lista) {
         if (!lista.length) return '';
-        return '<details class="mb-3"><summary style="cursor:pointer;">Clienti italiani, fuori dal file (' + lista.length + ')</summary>' +
+        return '<details class="mb-3"><summary style="cursor:pointer;">' + titolo + ' (' + lista.length + ')</summary>' +
             '<ul class="text-sm mt-2">' + lista.map(function(f) {
                 return '<li>' + ENI.UI.escapeHtml(f.numero_formattato + ' · ' + ENI.Utils.intestatario(f).nome) + ' · ' + _euro(f.totale) + '</li>';
             }).join('') + '</ul></details>';
@@ -162,7 +167,7 @@ ENI.Fatturazione.ExportFatture = (function() {
         var p = _prep, sel = _sel;
         if (!p || !p.fatture.length) return;
         if (!prova) {
-            if (p.bloccanti) return;
+            if (p.bloccanti || ENI.ExportFatture.soloProva(sel.mese, sel.anno)) return;
             if (p.avvisi && !await ENI.UI.confirm(
                 (p.avvisi === 1 ? 'C\'è una fattura annullata e non rifatta' : 'Ci sono ' + p.avvisi + ' fatture annullate e non rifatte') +
                 ': non saranno nel file.\n\nScarico lo stesso?')) return;
