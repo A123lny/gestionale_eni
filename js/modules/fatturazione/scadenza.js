@@ -34,6 +34,12 @@ ENI.Fatturazione.Scadenza = (function() {
         return d;
     }
 
+    // Data -> 'yyyy-mm-dd' con il giorno del calendario italiano. NON usare
+    // toISOString(): passa all'ora di Greenwich e la mezzanotte diventa il giorno prima.
+    function iso(d) {
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
     // Etichetta leggibile della regola applicata, per UI cliente
     function descrivi(modPagFattura) {
         if (modPagFattura === 'RID_SDD') return '15 del mese successivo al mese di riferimento';
@@ -42,6 +48,7 @@ ENI.Fatturazione.Scadenza = (function() {
 
     return {
         calcola: calcola,
+        iso: iso,
         descrivi: descrivi
     };
 })();

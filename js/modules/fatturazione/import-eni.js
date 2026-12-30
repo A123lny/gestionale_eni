@@ -913,8 +913,8 @@ ENI.Fatturazione.ImportEni = (function() {
 
                 var tipoDocumento = cli && cli.tipo === 'Privato' ? 'RICEVUTA' : 'FATTURA';
                 var fattura = {
-                    data_emissione: dataEm.toISOString().slice(0, 10),
-                    data_scadenza: dataScad.toISOString().slice(0, 10),
+                    data_emissione: ENI.Fatturazione.Scadenza.iso(dataEm),
+                    data_scadenza: ENI.Fatturazione.Scadenza.iso(dataScad),
                     cliente_id: m.match.clienteId,
                     tipo: 'RIEPILOGATIVA_ENI',
                     tipo_documento: tipoDocumento,
