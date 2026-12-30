@@ -59,6 +59,16 @@ console.log('\n--- fatture emesse prima dell\'obbligo ---');
   eq('gennaio 2027: file vero', X.soloProva(1, 2027), false);
 }
 
+console.log('\n--- fattura a un cliente privato ---');
+{
+  const g = () => fattura({ totale: '5.00', righe: [riga('x', '5.00', 'ALTRO')], cliente: cliente({ tipo: 'Privato', p_iva_coe: 'P', sede_legale_cap: null }) });
+  let q = X.prepara([g()]);
+  eq('mese vecchio: niente da sistemare', q.problemi.length, 0); eq('mese vecchio: in elenco a parte', q.privati.length, 1); eq('mese vecchio: fuori dal file', q.fatture.length, 0);
+  q = X.prepara([g()], X.INIZIO);
+  eq('mese vero: si corregge il documento, non la scheda', codici(q), 'privato'); eq('mese vero: blocca', q.bloccanti, 1);
+  eq('privato con COE valido entra', X.prepara([fattura({ totale: '5.00', righe: [riga('x', '5.00', 'ALTRO')], cliente: cliente({ tipo: 'Privato' }) })], X.INIZIO).fatture.length, 1);
+}
+
 console.log('\n--- COE ---');
 [['NSM12345', 'SM12345'], ['ASM12345', 'SM12345'], ['sm12345', 'SM12345'], [' SM 12345 ', 'SM12345'], ['N12121', 'SM12121'],
  ['SM.1234', 'SM1234'], ['SM1234', 'SM1234'], ['1234', 'SM1234'], ['SM00123', 'SM00123'], ['P', ''], ['N', ''], ['NSM', ''],

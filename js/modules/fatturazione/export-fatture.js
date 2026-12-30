@@ -108,6 +108,7 @@ ENI.Fatturazione.ExportFatture = (function() {
                     testo: f.stato === 'BOZZA' ? 'Mai emessa: è ancora una bozza' : 'In attesa: manca la modalità di pagamento' };
             })) +
             _fuori('Emesse prima del 29/12/2026, fuori dal file', p.prima) +
+            _fuori('Clienti privati, fuori dal file', p.privati) +
             _fuori('Clienti italiani, fuori dal file', p.italiani);
     }
 

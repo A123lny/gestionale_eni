@@ -158,11 +158,12 @@
      *   fatture   -> fatture che entrano nel file
      *   problemi  -> { fattura, codice, testo, blocca } da correggere prima dell'invio
      *   italiani  -> fatture escluse perche' il cliente ha partita IVA italiana
+     *   privati   -> nelle prove dei mesi vecchi: fatture a clienti privati, fuori dal file
      *   prima     -> fatture escluse perche' emesse prima di "dal" (facoltativo)
      */
     function prepara(fatture, dal) {
         var tutte = (fatture || []).filter(function(f) { return f.tipo_documento === 'FATTURA'; });
-        var res = { righe: [], fatture: [], problemi: [], italiani: [], prima: [], totaleCent: 0, bloccanti: 0, avvisi: 0 };
+        var res = { righe: [], fatture: [], problemi: [], italiani: [], prima: [], privati: [], totaleCent: 0, bloccanti: 0, avvisi: 0 };
 
         function problema(f, codice, testo, blocca) {
             res.problemi.push({ fattura: f, codice: codice, testo: testo, blocca: blocca });
@@ -194,6 +195,12 @@
             if (f.stato === 'IN_ATTESA') { problema(f, 'in_attesa', 'In attesa: manca la modalità di pagamento', true); return; }
             if (!_valida(f)) { problema(f, 'stato', 'Stato non riconosciuto: ' + f.stato, true); return; }
             if (!c) { problema(f, 'anagrafica', 'Il cliente non è in anagrafica', true); return; }
+            if (c.tipo === 'Privato' && !coeValido(c.p_iva_coe)) {
+                // La scheda e' giusta: e' il documento che doveva essere una ricevuta
+                if (dal) problema(f, 'privato', 'Il cliente è un privato: cambia la fattura in ricevuta', true);
+                else res.privati.push(f);
+                return;
+            }
             if (!coeValido(c.p_iva_coe)) {
                 problema(f, 'coe', c.p_iva_coe ? 'COE non valido: ' + c.p_iva_coe : 'Manca il COE', true);
                 return;
