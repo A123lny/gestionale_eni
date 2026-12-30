@@ -407,7 +407,7 @@ ENI.Fatturazione.ImportEni = (function() {
             // Totale fattura mostrato: include voci ricorrenti
             var totaleFattura = (m.override && m.override.totale != null)
                 ? m.override.totale
-                : Math.round((saldoVal + ricorrentiTot) * 100) / 100;
+                : Math.round((ENI.ExportFatture.importoEni(saldoVal, consVal, TOLLERANZA) + ricorrentiTot) * 100) / 100;
 
             var rowStyle = risolto ? 'style="background:var(--bg-success-subtle);"' :
                 hasDiscrepanza ? 'style="background:var(--bg-danger-subtle);"' : '';
@@ -446,7 +446,7 @@ ENI.Fatturazione.ImportEni = (function() {
             var ric = (cli && Array.isArray(cli.voci_ricorrenti_fattura))
                 ? cli.voci_ricorrenti_fattura.reduce(function(a, r) { return a + (parseFloat(r.importo) || 0); }, 0)
                 : 0;
-            return s + (m.saldo.saldo || 0) + ric;
+            return s + ENI.ExportFatture.importoEni(m.saldo.saldo, _consTotPerCli[m.saldo.nomeNormalizzato], TOLLERANZA) + ric;
         }, 0);
 
         var avvisoDiscrepanze = nDiscrepanze > 0 ?
@@ -557,7 +557,8 @@ ENI.Fatturazione.ImportEni = (function() {
                     categoria: r.categoria || 'ACCESSORIO'
                 });
             });
-            totaleEdit = Math.round((saldoVal + ricorrentiTot) * 100) / 100;  // default: saldo ENI + voci ricorrenti
+            // default: consumi (o saldo ENI, se la differenza e' da correggere) + voci ricorrenti
+            totaleEdit = Math.round((ENI.ExportFatture.importoEni(saldoVal, consVal, TOLLERANZA) + ricorrentiTot) * 100) / 100;
         }
 
         var clienteNome = m.match.clienteNome || m.saldo.nomeCliente;
@@ -869,7 +870,6 @@ ENI.Fatturazione.ImportEni = (function() {
 
                 // Voci ricorrenti del cliente (solo per generazione standard, non override:
                 // nel flusso override sono gia' incluse manualmente nel m.override.righe)
-                var ricorrentiTotCli = 0;
                 if (!m.override && cli && Array.isArray(cli.voci_ricorrenti_fattura)) {
                     cli.voci_ricorrenti_fattura.forEach(function(r) {
                         var imp = parseFloat(r.importo) || 0;
@@ -884,7 +884,6 @@ ENI.Fatturazione.ImportEni = (function() {
                             importo: Math.round(imp * 100) / 100,
                             categoria: r.categoria || 'ACCESSORIO'
                         });
-                        ricorrentiTotCli += imp;
                     });
                 }
 
@@ -921,7 +920,7 @@ ENI.Fatturazione.ImportEni = (function() {
                     tipo_documento: tipoDocumento,
                     mese_riferimento: _meseSelez,
                     anno_riferimento: _annoSelez,
-                    totale: (m.override && m.override.totale != null) ? m.override.totale : Math.round(((m.saldo.saldo || 0) + ricorrentiTotCli) * 100) / 100,
+                    totale: (m.override && m.override.totale != null) ? m.override.totale : ENI.ExportFatture.totaleRighe(righe),
                     modalita_pagamento: cli && cli.modalita_pagamento_fattura ? cli.modalita_pagamento_fattura : null,
                     iban_beneficiario: (cli && (cli.modalita_pagamento_fattura === 'BONIFICO' || cli.modalita_pagamento_fattura === 'RIBA' || cli.modalita_pagamento_fattura === 'RID_SDD') && impostazioni && impostazioni.iban_lista && impostazioni.iban_lista.length) ? impostazioni.iban_lista[0].iban : null,
                     stato: (cli && cli.modalita_pagamento_fattura) ? 'BOZZA' : 'IN_ATTESA',

@@ -10,7 +10,7 @@ ENI.Fatturazione = ENI.Fatturazione || {};
 ENI.Fatturazione.Index = (function() {
     'use strict';
 
-    var _vista = 'elenco';  // elenco | manuale | import | impostazioni
+    var _vista = 'elenco';  // elenco | manuale | import | export-fatture | export | impostazioni
     var _container = null;
 
     async function render(container) {
@@ -31,6 +31,7 @@ ENI.Fatturazione.Index = (function() {
             { id: 'elenco', label: 'Elenco', icon: '\u{1F4CB}' },
             { id: 'manuale', label: 'Nuova manuale', icon: '\u{2795}' },
             { id: 'import', label: 'Import ENI', icon: '\u{1F4E5}' },
+            { id: 'export-fatture', label: 'Export fatture', icon: '\u{1F4E4}' },
             { id: 'export', label: 'Export bancari', icon: '\u{1F3E6}' },
             { id: 'impostazioni', label: 'Impostazioni', icon: '\u{2699}\uFE0F' }
         ];
@@ -68,6 +69,7 @@ ENI.Fatturazione.Index = (function() {
                 case 'elenco':       await ENI.Fatturazione.Elenco.render(box); break;
                 case 'manuale':      await ENI.Fatturazione.Manuale.render(box); break;
                 case 'export':       await ENI.Fatturazione.ExportBancari.render(box); break;
+                case 'export-fatture': await ENI.Fatturazione.ExportFatture.render(box); break;
                 case 'import':       await ENI.Fatturazione.ImportEni.render(box); break;
                 case 'impostazioni': await ENI.Fatturazione.Impostazioni.render(box); break;
                 default: await ENI.Fatturazione.Elenco.render(box);

@@ -2779,6 +2779,41 @@ ENI.API = (function() {
         };
     }
 
+    // Fatture di un mese per il file della fatturazione elettronica, complete di
+    // cliente, righe e movimenti. Le ENI si cercano per mese dei CONSUMI: con
+    // l'anno di emissione dicembre, fatturato a gennaio, non si troverebbe.
+    async function getFatturePerExport(mese, anno) {
+        var campi = '*, cliente:clienti(*), righe:fatture_righe(*), movimenti:fatture_movimenti(*)';
+        var p = ENI.ExportFatture.periodo(mese, anno);
+        var ris = await Promise.all([
+            getClient().from('fatture').select(campi)
+                .eq('tipo_documento', 'FATTURA').eq('tipo', 'RIEPILOGATIVA_ENI')
+                .eq('mese_riferimento', mese).eq('anno_riferimento', anno)
+                .order('anno').order('numero'),
+            getClient().from('fatture').select(campi)
+                .eq('tipo_documento', 'FATTURA').neq('tipo', 'RIEPILOGATIVA_ENI')
+                .gte('data_emissione', p.dal).lt('data_emissione', p.al)
+                .order('anno').order('numero')
+        ]);
+        ris.forEach(function(r) { if (r.error) throw new Error(r.error.message); });
+        return ris[0].data.concat(ris[1].data);
+    }
+
+    // Fatture dei mesi prima mai arrivate all'emissione: restano da sistemare.
+    async function getFattureApertePrima(mese, anno) {
+        var p = ENI.ExportFatture.periodo(mese, anno);
+        var r = await getClient().from('fatture')
+            .select('id, numero, anno, numero_formattato, data_emissione, tipo, tipo_documento, stato, totale, mese_riferimento, ' +
+                'anno_riferimento, intestatario_nome, intestatario_indirizzo, intestatario_cf, cliente:clienti(id, nome_ragione_sociale)')
+            .eq('tipo_documento', 'FATTURA').in('stato', ['BOZZA', 'IN_ATTESA'])
+            .order('data_emissione');
+        if (r.error) throw new Error(r.error.message);
+        return r.data.filter(function(f) {
+            if (f.tipo !== 'RIEPILOGATIVA_ENI') return f.data_emissione < p.dal;
+            return f.anno_riferimento * 12 + f.mese_riferimento < anno * 12 + mese;
+        });
+    }
+
     async function salvaFattura(fattura, righe, movimenti) {
         fattura.utente_creazione = ENI.State.getUserId();
 
@@ -3450,6 +3485,8 @@ ENI.API = (function() {
         salvaImpostazioniFatturazione: salvaImpostazioniFatturazione,
         getFatture: getFatture,
         getFatturaCompleta: getFatturaCompleta,
+        getFatturePerExport: getFatturePerExport,
+        getFattureApertePrima: getFattureApertePrima,
         salvaFattura: salvaFattura,
         aggiornaStatoFattura: aggiornaStatoFattura,
         annullaFattura: annullaFattura,

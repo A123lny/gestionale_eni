@@ -854,5 +854,14 @@ ENI.Fatturazione.Elenco = (function() {
         return ENI.UI.escapeHtml(map[m] || m);
     }
 
-    return { render: render };
+    // Apre l'elenco gia' filtrato su una fattura (usato da Export fatture)
+    async function mostra(anno, cerca) {
+        _filtri = { anno: anno, mese_riferimento: '', cliente_id: '', stato: '', tipo_documento: '',
+            cerca: String(cerca || '').toLowerCase() };
+        await ENI.Fatturazione.Index.vaiA('elenco');
+        var campo = document.getElementById('f-cerca');
+        if (campo) campo.value = cerca || '';
+    }
+
+    return { render: render, mostra: mostra };
 })();

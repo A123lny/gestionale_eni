@@ -907,7 +907,13 @@ ENI.Modules.Clienti = (function() {
     // ============================================================
     // FORM MODIFICA CLIENTE
     // ============================================================
-    async function _showFormModificaCliente(cliente) {
+    // Apre la scheda di modifica da un'altra sezione: dopo il salvataggio
+    // richiama "dopo" invece di ridisegnare l'elenco clienti, che li' non c'e'.
+    async function apriModifica(id, dopo) {
+        await _showFormModificaCliente(await ENI.API.getById('clienti', id), dopo);
+    }
+
+    async function _showFormModificaCliente(cliente, dopo) {
         var c = cliente;
 
         // Listino personalizzato: tabella prezzi per tipo di lavaggio, precompilata
@@ -1074,7 +1080,7 @@ ENI.Modules.Clienti = (function() {
                 ENI.UI.closeModal(modal);
                 ENI.UI.toast('Cliente aggiornato', 'success');
                 ENI.State.cacheClear();
-                await _loadClienti();
+                await (dopo || _loadClienti)();
             } catch(e) {
                 ENI.UI.toast('Errore: ' + e.message, 'danger');
             }
@@ -1249,5 +1255,5 @@ ENI.Modules.Clienti = (function() {
         });
     }
 
-    return { render: render };
+    return { render: render, apriModifica: apriModifica };
 })();
