@@ -77,7 +77,7 @@
     }
 
     function _tipoRiga(r) {
-        if (/^Storno acconto/i.test(r.descrizione || '')) return 'ACCONTO';
+        if (r.categoria === 'ACCONTO' || /^Storno acconto/i.test(r.descrizione || '')) return 'ACCONTO';
         if (/^Rettifica importo/i.test(r.descrizione || '')) return 'RETTIFICA';
         return r.categoria === 'NOTA' ? 'NOTA' : 'VOCE';
     }

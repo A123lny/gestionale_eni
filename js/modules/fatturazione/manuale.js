@@ -332,13 +332,44 @@ ENI.Fatturazione.Manuale = (function() {
                 (cliente.sede_legale_indirizzo ? '<br>' + ENI.UI.escapeHtml([cliente.sede_legale_indirizzo, cliente.sede_legale_cap, cliente.sede_legale_comune].filter(Boolean).join(', ')) : '') +
                 (cliente.rif_amministrazione ? '<br>Rif. amm.: ' + ENI.UI.escapeHtml(cliente.rif_amministrazione) : '') +
                 (cliente.modalita_pagamento_fattura ? '<br>Pagamento: ' + cliente.modalita_pagamento_fattura + ' &mdash; Scadenza: ' + ENI.Fatturazione.Scadenza.descrivi(cliente.modalita_pagamento_fattura) : '') +
+                (cliente.prepagato ? '<br>Prepagato &mdash; credito rimasto: <strong id="fatt-m-credito">...</strong>' +
+                    '<label class="form-check" style="margin-top:0.5rem;"><input type="checkbox" id="fatt-m-ricarica"> <strong>Ricarica prepagato</strong> (acconto gi\u00e0 pagato, aumenta il credito)</label>' : '') +
             '</div>';
+        if (cliente.prepagato) _attachPrepagato(cliente);
+    }
+
+    function _isRicarica() {
+        var cb = document.getElementById('fatt-m-ricarica');
+        return !!(cb && cb.checked && _clienteSelezionato && _clienteSelezionato.prepagato);
+    }
+
+    function _attachPrepagato(cliente) {
+        document.getElementById('fatt-m-ricarica').addEventListener('change', function() {
+            _aggiornaScadenzaAuto();
+            var riga = document.querySelector('.fatt-m-riga');
+            var desc = riga && riga.querySelector('.r-desc');
+            if (_isRicarica() && desc && !desc.value.trim()) {
+                desc.value = 'Ricarica prepagato - acconto';
+                riga.querySelector('.r-cat').value = 'ALTRO';
+            }
+        });
+        ENI.API.getCreditiPrepagati([cliente]).then(function(crediti) {
+            return ENI.UI.formatValuta(crediti[cliente.id].residuo / 100);
+        }, function() { return 'non disponibile'; }).then(function(testo) {
+            var el = document.getElementById('fatt-m-credito');
+            if (el && _clienteSelezionato === cliente) el.textContent = testo;
+        });
     }
 
     function _aggiornaScadenzaAuto() {
         var dataEm = document.getElementById('fatt-m-data').value;
         var modPag = document.getElementById('fatt-m-modpag').value;
         if (!dataEm) return;
+        if (_isRicarica()) {
+            document.getElementById('fatt-m-scad-data').value = dataEm;
+            document.getElementById('fatt-m-scad-info').textContent = 'Ricarica: gi\u00e0 pagata';
+            return;
+        }
         var scad = ENI.Fatturazione.Scadenza.calcola(dataEm, modPag);
         var iso = scad.getFullYear() + '-' + String(scad.getMonth()+1).padStart(2,'0') + '-' + String(scad.getDate()).padStart(2,'0');
         document.getElementById('fatt-m-scad-data').value = iso;
@@ -535,6 +566,8 @@ ENI.Fatturazione.Manuale = (function() {
             fattura.intestatario_indirizzo = document.getElementById('fatt-m-occ-indirizzo').value.trim() || null;
             fattura.intestatario_cf = document.getElementById('fatt-m-occ-cf').value.trim() || null;
         }
+
+        if (_isRicarica()) fattura.acconto = true;
 
         // Monofase (solo per clienti in anagrafica)
         if (!occasionale && _clienteSelezionato.applica_monofase) {

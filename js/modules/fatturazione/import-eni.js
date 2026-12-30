@@ -22,11 +22,60 @@ ENI.Fatturazione.ImportEni = (function() {
     var _mapping = [];         // [{ saldo, match, confermato, escluso, totConsuntivi, override }]
     var _consTotPerCli = {};   // mappa nomeNormalizzato -> totale importo consuntivi
     var TOLLERANZA = 0.05;     // tolleranza euro per discrepanze saldi vs consuntivi
+    var _crediti = {};         // idCliente -> credito dei clienti prepagati
+
+    function _cliente(m) { return _clientiDb.find(function(c) { return c.id === m.match.clienteId; }); }
+
+    function _consumi(m) { return Math.round((_consTotPerCli[m.saldo.nomeNormalizzato] || 0) * 100) / 100; }
+
+    function _ricorrenti(m) {
+        var cli = _cliente(m);
+        return (cli && Array.isArray(cli.voci_ricorrenti_fattura)) ? cli.voci_ricorrenti_fattura : [];
+    }
+
+    function _totRicorrenti(m) {
+        return _ricorrenti(m).reduce(function(s, r) { return s + (parseFloat(r.importo) || 0); }, 0);
+    }
+
+    // Prepagato che nel mese non ha consumato niente: non serve nessun documento
+    function _prepagatoFermo(m) {
+        var cli = _cliente(m);
+        return !!(cli && cli.prepagato && !m.override && !_consumi(m) && !_totRicorrenti(m));
+    }
+
+    // Clienti da fatturare
+    function _attivi() {
+        return _mapping.filter(function(m) { return !m.escluso && m.match.clienteId && !_prepagatoFermo(m); });
+    }
+
+    // Per ogni prepagato, quanto credito si scala (null per gli altri). Se due nomi
+    // ENI sono lo stesso cliente il credito e' uno solo: si scala in fila.
+    function _pianoPrepagati(attivi) {
+        var crediti = {};
+        return attivi.map(function(m) {
+            var cli = _cliente(m);
+            if (!cli || !cli.prepagato) return null;
+            crediti[cli.id] = crediti[cli.id] || ENI.Prepagati.copia(_crediti[cli.id]);
+            var importo = m.override
+                ? -m.override.righe.reduce(function(s, r) { return s + (r.categoria === 'ACCONTO' ? r.importo || 0 : 0); }, 0)
+                : _consumi(m);
+            return ENI.Prepagati.storna(crediti[cli.id], importo);
+        });
+    }
+
+    // Totale del documento: per i prepagati i consumi meno lo storno, il saldo ENI non conta
+    function _totaleDoc(m, piano) {
+        if (m.override && m.override.totale != null) return m.override.totale;
+        var eni = piano ? _consumi(m) - piano.stornato : ENI.ExportFatture.importoEni(m.saldo.saldo, _consumi(m), TOLLERANZA);
+        return Math.round((eni + _totRicorrenti(m)) * 100) / 100;
+    }
+
+    function _euro(n) { return '\u20AC ' + n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
     async function render(container) {
         _container = container;
         _step = 1;
-        _saldi = []; _consuntivi = []; _mapping = []; _consTotPerCli = {};
+        _saldi = []; _consuntivi = []; _mapping = []; _consTotPerCli = {}; _crediti = {};
         _renderStep();
     }
 
@@ -231,15 +280,6 @@ ENI.Fatturazione.ImportEni = (function() {
                 _consTotPerCli[k] = (_consTotPerCli[k] || 0) + (c.importo || 0);
             });
 
-            // Segnala clienti con movimenti ma senza saldo (anomalia file)
-            var saldoKeys = {};
-            _saldi.forEach(function(s) { saldoKeys[s.nomeNormalizzato] = true; });
-            var consSenzaSaldo = Object.keys(_consTotPerCli).filter(function(k) { return !saldoKeys[k]; });
-            if (consSenzaSaldo.length) {
-                console.warn('Clienti con consuntivi ma senza saldo:', consSenzaSaldo);
-                ENI.UI.toast(consSenzaSaldo.length + ' client(i) hanno movimenti nei consuntivi ma nessun saldo riepilogativo. Verranno ignorati.', 'warning');
-            }
-
             if (!_saldi.length) {
                 // Non dovrebbe accadere: la riconciliazione periodo sopra intercetta i casi noti.
                 ENI.UI.toast('Nessun saldo riepilogativo utilizzabile per ' + _meseSelez + '/' + _annoSelez + '.', 'danger');
@@ -249,6 +289,23 @@ ENI.Fatturazione.ImportEni = (function() {
 
             // Carica clienti da DB per matching
             _clientiDb = await ENI.API.getClienti();
+
+            // Clienti con movimenti ma senza saldo. Per un prepagato e' normale (ha gia'
+            // pagato): entra lo stesso. Gli altri si segnalano per nome.
+            var saldoKeys = {};
+            _saldi.forEach(function(s) { saldoKeys[s.nomeNormalizzato] = true; });
+            var ignorati = [];
+            Object.keys(_consTotPerCli).filter(function(k) { return !saldoKeys[k]; }).forEach(function(k) {
+                var nome = _consuntivi.find(function(c) { return c.nomeNormalizzato === k; }).nomeCliente;
+                var id = ENI.Fatturazione.Parser.matchCliente(nome, _clientiDb).clienteId;
+                var cli = id && _clientiDb.find(function(c) { return c.id === id; });
+                if (cli && cli.prepagato) _saldi.push({ nomeCliente: nome, nomeNormalizzato: k, saldo: 0, residuo: 0 });
+                else ignorati.push(nome);
+            });
+            if (ignorati.length) {
+                console.warn('Clienti con consuntivi ma senza saldo:', ignorati);
+                ENI.UI.toast('Hanno consumi ma nessun saldo ENI, quindi non avranno la fattura: ' + ignorati.join(', '), 'warning');
+            }
 
             // Esegui match
             _mapping = _saldi.map(function(s) {
@@ -364,10 +421,16 @@ ENI.Fatturazione.ImportEni = (function() {
         }
 
         document.getElementById('imp-step2-back').addEventListener('click', function() { _step = 1; _renderStep(); });
-        document.getElementById('imp-step2-next').addEventListener('click', function() {
+        document.getElementById('imp-step2-next').addEventListener('click', async function() {
             var nonMatchati = _mapping.filter(function(m) { return !m.match.clienteId && !m.escluso; });
             if (nonMatchati.length) {
                 ENI.UI.toast(nonMatchati.length + ' client(i) non associati e non esclusi. Associali o escludili prima di procedere.', 'danger');
+                return;
+            }
+            try {
+                _crediti = await ENI.API.getCreditiPrepagati(_clientiDb);
+            } catch(e) {
+                ENI.UI.toast('Non riesco a leggere il credito dei prepagati: ' + e.message, 'danger');
                 return;
             }
             _step = 3; _renderStep();
@@ -378,10 +441,12 @@ ENI.Fatturazione.ImportEni = (function() {
     // STEP 3: Anteprima fatture raggruppate
     // ============================================================
     function _renderStep3(box) {
-        var attivi = _mapping.filter(function(m) { return !m.escluso && m.match.clienteId; });
+        var attivi = _attivi();
+        var piani = _pianoPrepagati(attivi);
+        var fermi = _mapping.filter(function(m) { return !m.escluso && m.match.clienteId && _prepagatoFermo(m); });
         var nomi = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
 
-        var nDiscrepanze = 0;
+        var nDiscrepanze = 0, nScoperti = 0;
 
         var rows = attivi.map(function(m, idx) {
             var movCli = _consuntivi.filter(function(c) {
@@ -391,28 +456,32 @@ ENI.Fatturazione.ImportEni = (function() {
             var nLav = movCli.filter(function(x) { return x.categoria === 'LAVAGGIO'; }).length;
             var nAcc = movCli.filter(function(x) { return x.categoria === 'ACCESSORIO'; }).length;
             var cli = _clientiDb.find(function(c) { return c.id === m.match.clienteId; });
-            var ricorrenti = (cli && Array.isArray(cli.voci_ricorrenti_fattura)) ? cli.voci_ricorrenti_fattura : [];
-            var ricorrentiTot = ricorrenti.reduce(function(s, r) { return s + (parseFloat(r.importo) || 0); }, 0);
+            var ricorrenti = _ricorrenti(m);
+            var ricorrentiTot = _totRicorrenti(m);
+            var piano = piani[idx];
+            var scoperto = !!piano && piano.scoperto > 0 && (!!m.override || !m.fatturaDifferenza);
+            if (scoperto) nScoperti++;
 
             var saldoVal = m.saldo.saldo || 0;
             var consVal = _consTotPerCli[m.saldo.nomeNormalizzato] || 0;
             // \u0394 resta SOLO sul confronto ENI saldi vs consuntivi (le ricorrenti sono fuori da ENI)
             var delta = saldoVal - consVal;
-            var hasDiscrepanza = Math.abs(delta) > TOLLERANZA;
+            var hasDiscrepanza = !piano && Math.abs(delta) > TOLLERANZA;
 
             // Override risolve la discrepanza (modal forza subtotale==totale)
-            var risolto = !!m.override;
+            var risolto = !!m.override && !scoperto;
             if (hasDiscrepanza && !risolto) nDiscrepanze++;
 
             // Totale fattura mostrato: include voci ricorrenti
-            var totaleFattura = (m.override && m.override.totale != null)
-                ? m.override.totale
-                : Math.round((ENI.ExportFatture.importoEni(saldoVal, consVal, TOLLERANZA) + ricorrentiTot) * 100) / 100;
+            var totaleFattura = _totaleDoc(m, piano);
 
             var rowStyle = risolto ? 'style="background:var(--bg-success-subtle);"' :
-                hasDiscrepanza ? 'style="background:var(--bg-danger-subtle);"' : '';
+                (hasDiscrepanza || scoperto) ? 'style="background:var(--bg-danger-subtle);"' : '';
 
-            var deltaCell = hasDiscrepanza ?
+            var deltaCell = piano ?
+                '<span class="text-xs">credito ' + _euro(piano.prima) + '<br>ne restano <strong>' + _euro(piano.dopo) + '</strong></span>' +
+                    (piano.scoperto > 0 ? '<br><strong class="text-danger">mancano ' + _euro(piano.scoperto) + '</strong>' : '') :
+                hasDiscrepanza ?
                 '<span class="text-danger"><strong>' + (delta > 0 ? '+' : '') + delta.toFixed(2) + '\u20AC</strong></span>' :
                 '<span class="text-success">\u2713</span>';
 
@@ -426,10 +495,14 @@ ENI.Fatturazione.ImportEni = (function() {
                 hasDiscrepanza ?
                 '<button class="btn btn-sm btn-warning imp-edit" data-idx="' + idx + '">Modifica</button>' :
                 '<button class="btn btn-sm btn-secondary imp-edit" data-idx="' + idx + '">Modifica</button>';
+            if (piano && piano.scoperto > 0 && !m.override) {
+                actionCell += ' <button class="btn btn-sm btn-warning imp-differenza" data-idx="' + idx + '">' +
+                    (m.fatturaDifferenza ? 'Non fatturare la differenza' : 'Fattura la differenza') + '</button>';
+            }
 
             return '<tr ' + rowStyle + '>' +
                 '<td><strong>' + ENI.UI.escapeHtml(m.match.clienteNome || m.saldo.nomeCliente) + '</strong></td>' +
-                '<td class="text-right">\u20AC ' + saldoVal.toLocaleString('it-IT', {minimumFractionDigits:2}) + '</td>' +
+                '<td class="text-right">' + (piano ? '<span class="text-muted">prepagato</span>' : _euro(saldoVal)) + '</td>' +
                 '<td class="text-right">\u20AC ' + consVal.toLocaleString('it-IT', {minimumFractionDigits:2}) + '</td>' +
                 '<td class="text-right">' + deltaCell + '</td>' +
                 '<td class="text-right">' + extraCell + '</td>' +
@@ -440,19 +513,21 @@ ENI.Fatturazione.ImportEni = (function() {
             '</tr>';
         }).join('');
 
-        var totale = attivi.reduce(function(s, m) {
-            if (m.override && m.override.totale != null) return s + m.override.totale;
-            var cli = _clientiDb.find(function(c) { return c.id === m.match.clienteId; });
-            var ric = (cli && Array.isArray(cli.voci_ricorrenti_fattura))
-                ? cli.voci_ricorrenti_fattura.reduce(function(a, r) { return a + (parseFloat(r.importo) || 0); }, 0)
-                : 0;
-            return s + ENI.ExportFatture.importoEni(m.saldo.saldo, _consTotPerCli[m.saldo.nomeNormalizzato], TOLLERANZA) + ric;
-        }, 0);
+        var totale = attivi.reduce(function(s, m, i) { return s + _totaleDoc(m, piani[i]); }, 0);
+        var bloccato = nDiscrepanze + nScoperti > 0;
 
         var avvisoDiscrepanze = nDiscrepanze > 0 ?
             '<div class="alert alert-danger mb-2"><strong>\u26A0\uFE0F ' + nDiscrepanze + ' cliente(i) con discrepanza saldi/consuntivi.</strong> ' +
             'Risolvi cliccando "Modifica" su ogni riga rossa prima di generare le fatture. ' +
             'Tolleranza: ' + TOLLERANZA.toFixed(2) + '\u20AC.</div>' : '';
+        if (nScoperti > 0) {
+            avvisoDiscrepanze += '<div class="alert alert-danger mb-2"><strong>\u26A0\uFE0F ' + nScoperti + ' prepagato(i) hanno consumato pi\u00f9 del credito.</strong> ' +
+                'Registra prima la ricarica che manca (Nuova manuale) oppure premi "Fattura la differenza".</div>';
+        }
+        if (fermi.length) {
+            avvisoDiscrepanze += '<p class="text-xs text-muted mb-2">Prepagati senza consumi, nessun documento: ' +
+                fermi.map(function(m) { return ENI.UI.escapeHtml(m.match.clienteNome || m.saldo.nomeCliente); }).join(', ') + '</p>';
+        }
 
         box.innerHTML =
             '<p class="mb-2">Fatture da generare: <strong>' + attivi.length + '</strong> per <strong>' + nomi[_meseSelez-1] + ' ' + _annoSelez + '</strong></p>' +
@@ -474,7 +549,7 @@ ENI.Fatturazione.ImportEni = (function() {
             '</table></div>' +
             '<div style="display:flex;justify-content:space-between;margin-top:1rem;">' +
                 '<button class="btn btn-secondary" id="imp-step3-back">\u{2190} Indietro</button>' +
-                '<button class="btn btn-primary" id="imp-step3-next"' + (nDiscrepanze > 0 ? ' disabled title="Risolvi le discrepanze prima di generare"' : '') + '>' +
+                '<button class="btn btn-primary" id="imp-step3-next"' + (bloccato ? ' disabled title="Risolvi le righe rosse prima di generare"' : '') + '>' +
                     'Genera ' + attivi.length + ' fatture \u{2192}' +
                 '</button>' +
             '</div>';
@@ -483,13 +558,21 @@ ENI.Fatturazione.ImportEni = (function() {
 
         document.querySelectorAll('.imp-edit').forEach(function(btn) {
             btn.addEventListener('click', function() {
+                // data-idx conta solo i clienti in elenco, non quelli esclusi
                 var idx = parseInt(btn.dataset.idx, 10);
-                _apriModalOverride(idx);
+                _apriModalOverride(attivi[idx], piani[idx]);
+            });
+        });
+        document.querySelectorAll('.imp-differenza').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var m = attivi[parseInt(btn.dataset.idx, 10)];
+                m.fatturaDifferenza = !m.fatturaDifferenza;
+                _renderStep();
             });
         });
 
         var btnNext = document.getElementById('imp-step3-next');
-        if (btnNext && nDiscrepanze === 0) {
+        if (btnNext && !bloccato) {
             btnNext.addEventListener('click', function() {
                 ENI.UI.confirm('Generare ' + attivi.length + ' fatture per ' + nomi[_meseSelez-1] + ' ' + _annoSelez + '?').then(function(ok) {
                     if (ok) _eseguiGenerazione();
@@ -502,8 +585,7 @@ ENI.Fatturazione.ImportEni = (function() {
     // Modal override: modifica righe e totale prima della generazione
     // Vincolo: subtotale righe DEVE coincidere con totale fattura per salvare
     // ============================================================
-    function _apriModalOverride(idx) {
-        var m = _mapping[idx];
+    function _apriModalOverride(m, piano) {
         var nomiMese = ['','Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
         var nomiCat = { CARBURANTE: 'Carburanti', LAVAGGIO: 'Lavaggi', ACCESSORIO: 'Accessori', ALTRO: 'Altro', NOTA: 'Nota' };
         var DESCR_RETTIFICA = 'Rettifica importo';  // prefisso per identificare righe di rettifica
@@ -511,11 +593,8 @@ ENI.Fatturazione.ImportEni = (function() {
         var consVal = _consTotPerCli[m.saldo.nomeNormalizzato] || 0;
 
         // Voci ricorrenti del cliente (configurate in scheda cliente, fuori da ENI)
-        var cliRicorrenti = (function() {
-            var cli = _clientiDb.find(function(c) { return c.id === m.match.clienteId; });
-            return (cli && Array.isArray(cli.voci_ricorrenti_fattura)) ? cli.voci_ricorrenti_fattura : [];
-        })();
-        var ricorrentiTot = cliRicorrenti.reduce(function(s, r) { return s + (parseFloat(r.importo) || 0); }, 0);
+        var cliRicorrenti = _ricorrenti(m);
+        var ricorrentiTot = _totRicorrenti(m);
 
         // Stato locale del modal: righe in editing + totale
         var righeEdit, totaleEdit;
@@ -557,8 +636,9 @@ ENI.Fatturazione.ImportEni = (function() {
                     categoria: r.categoria || 'ACCESSORIO'
                 });
             });
-            // default: consumi (o saldo ENI, se la differenza e' da correggere) + voci ricorrenti
-            totaleEdit = Math.round((ENI.ExportFatture.importoEni(saldoVal, consVal, TOLLERANZA) + ricorrentiTot) * 100) / 100;
+            if (piano) righeEdit = righeEdit.concat(piano.righe.map(function(r) { return Object.assign({}, r); }));
+            // default: consumi (o saldo ENI, se la differenza e' da correggere) + voci ricorrenti - storno prepagato
+            totaleEdit = _totaleDoc(m, piano);
         }
 
         var clienteNome = m.match.clienteNome || m.saldo.nomeCliente;
@@ -583,7 +663,7 @@ ENI.Fatturazione.ImportEni = (function() {
                     '</div>' +
                 '</div>' +
                 '<div style="display:flex;gap:0.5rem;margin-bottom:0.5rem;">' +
-                    '<button class="btn btn-sm btn-outline" id="ovr-allinea-saldo">Allinea righe al saldo (+rettifica)</button>' +
+                    '<button class="btn btn-sm btn-outline" id="ovr-allinea-saldo"' + (piano ? ' style="display:none;"' : '') + '>Allinea righe al saldo (+rettifica)</button>' +
                     '<button class="btn btn-sm btn-outline" id="ovr-allinea-cons">Allinea totale ai consuntivi</button>' +
                     '<button class="btn btn-sm btn-outline" id="ovr-add-row" style="margin-left:auto;">+ Aggiungi riga</button>' +
                 '</div>' +
@@ -614,7 +694,7 @@ ENI.Fatturazione.ImportEni = (function() {
         function rendRighe() {
             var tbody = backdrop.querySelector('#ovr-tbody');
             tbody.innerHTML = righeEdit.map(function(r, i) {
-                var catOpts = ['CARBURANTE','LAVAGGIO','ACCESSORIO','ALTRO','NOTA'].map(function(c) {
+                var catOpts = ['CARBURANTE','LAVAGGIO','ACCESSORIO','ALTRO','NOTA'].concat(piano ? ['ACCONTO'] : []).map(function(c) {
                     return '<option value="' + c + '"' + (r.categoria === c ? ' selected' : '') + '>' + c + '</option>';
                 }).join('');
                 return '<tr>' +
@@ -715,7 +795,7 @@ ENI.Fatturazione.ImportEni = (function() {
         var btnReset = backdrop.querySelector('#ovr-reset');
         if (btnReset) {
             btnReset.addEventListener('click', function() {
-                _mapping[idx].override = null;
+                m.override = null;
                 ENI.UI.closeModal(backdrop);
                 _renderStep();
             });
@@ -725,7 +805,7 @@ ENI.Fatturazione.ImportEni = (function() {
             var subtot = righeEdit.reduce(function(s, r) { return s + (r.importo || 0); }, 0);
             var tot = parseFloat(backdrop.querySelector('#ovr-totale').value) || 0;
             if (Math.abs(subtot - tot) > 0.005) return;  // safety: button dovrebbe essere disabled
-            _mapping[idx].override = {
+            m.override = {
                 righe: righeEdit.map(function(r) {
                     return {
                         descrizione: r.descrizione,
@@ -750,7 +830,22 @@ ENI.Fatturazione.ImportEni = (function() {
         _step = 4;
         _renderStep();
         var box = document.getElementById('imp-step-content');
-        var attivi = _mapping.filter(function(m) { return !m.escluso && m.match.clienteId; });
+        var attivi = _attivi();
+
+        // Il credito dei prepagati puo' essere cambiato mentre si guardava l'anteprima
+        var piani;
+        try {
+            var aggiornati = await ENI.API.getCreditiPrepagati(_clientiDb);
+            var cambiati = JSON.stringify(aggiornati) !== JSON.stringify(_crediti);
+            _crediti = aggiornati;
+            if (cambiati) throw new Error('il credito dei prepagati \u00e8 cambiato: ricontrolla l\'anteprima');
+            piani = _pianoPrepagati(attivi);
+        } catch(e) {
+            ENI.UI.toast('Nessuna fattura generata: ' + e.message, 'danger');
+            _step = 3; _renderStep();
+            return;
+        }
+
         var nomi = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];
         var progressHtml = '<div id="imp-progress"><p>Generazione in corso...</p><div class="progress-bar" style="width:100%;height:20px;background:var(--bg-secondary);border-radius:10px;overflow:hidden;"><div id="imp-prog-fill" style="height:100%;background:var(--primary);width:0%;transition:width 0.3s;"></div></div><p id="imp-prog-text">0/' + attivi.length + '</p></div>';
         box.innerHTML = progressHtml;
@@ -887,6 +982,11 @@ ENI.Fatturazione.ImportEni = (function() {
                     });
                 }
 
+                // Prepagato: i consumi li copre l'acconto gia' fatturato
+                if (piani[i] && !m.override) {
+                    piani[i].righe.forEach(function(r) { righe.push(Object.assign({ ordine: righe.length }, r)); });
+                }
+
                 // Movimenti dettaglio
                 var movimenti = movCli.map(function(mov) {
                     return {
@@ -906,7 +1006,10 @@ ENI.Fatturazione.ImportEni = (function() {
                 });
 
                 var dataEm = new Date();
-                var modPag = cli && cli.modalita_pagamento_fattura ? cli.modalita_pagamento_fattura : null;
+                var totaleDoc = (m.override && m.override.totale != null) ? m.override.totale : ENI.ExportFatture.totaleRighe(righe);
+                // Coperto tutto dal prepagato: non c'e' niente da incassare, non deve finire in RID o RIBA
+                var coperto = !!piani[i] && Math.abs(totaleDoc) < 0.005;
+                var modPag = coperto ? 'CONTANTI' : (cli && cli.modalita_pagamento_fattura) || null;
                 // Scadenza calcolata sul MESE DI RIFERIMENTO (consumo), non su data_emissione
                 var meseRif = new Date(_annoSelez, _meseSelez - 1, 1);
                 var dataScad = ENI.Fatturazione.Scadenza.calcola(meseRif, modPag);
@@ -920,10 +1023,10 @@ ENI.Fatturazione.ImportEni = (function() {
                     tipo_documento: tipoDocumento,
                     mese_riferimento: _meseSelez,
                     anno_riferimento: _annoSelez,
-                    totale: (m.override && m.override.totale != null) ? m.override.totale : ENI.ExportFatture.totaleRighe(righe),
-                    modalita_pagamento: cli && cli.modalita_pagamento_fattura ? cli.modalita_pagamento_fattura : null,
-                    iban_beneficiario: (cli && (cli.modalita_pagamento_fattura === 'BONIFICO' || cli.modalita_pagamento_fattura === 'RIBA' || cli.modalita_pagamento_fattura === 'RID_SDD') && impostazioni && impostazioni.iban_lista && impostazioni.iban_lista.length) ? impostazioni.iban_lista[0].iban : null,
-                    stato: (cli && cli.modalita_pagamento_fattura) ? 'BOZZA' : 'IN_ATTESA',
+                    totale: totaleDoc,
+                    modalita_pagamento: modPag,
+                    iban_beneficiario: ((modPag === 'BONIFICO' || modPag === 'RIBA' || modPag === 'RID_SDD') && impostazioni && impostazioni.iban_lista && impostazioni.iban_lista.length) ? impostazioni.iban_lista[0].iban : null,
+                    stato: modPag ? 'BOZZA' : 'IN_ATTESA',
                     rif_amministrazione: cli ? cli.rif_amministrazione : null,
                     import_eni_log_id: importLog.id || null
                 };

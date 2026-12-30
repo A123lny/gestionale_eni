@@ -654,6 +654,7 @@ ENI.Modules.Clienti = (function() {
                         '<label class="form-check" style="margin-top:1.5rem;"><input type="checkbox" id="cl-monofase"> Applica coefficiente monofase in fattura</label>' +
                     '</div>' +
                 '</div>' +
+                _prepagatoHtml({}, 'cl') +
                 _vociRicorrentiSectionHtml([]) +
                 '<div class="form-group mt-3">' +
                     '<label class="form-label">Note fatturazione</label>' +
@@ -776,7 +777,7 @@ ENI.Modules.Clienti = (function() {
                 applica_monofase: modal.querySelector('#cl-monofase').checked,
                 note_fatturazione: modal.querySelector('#cl-note-fatt').value.trim() || null,
                 voci_ricorrenti_fattura: vociHelper.readAll()
-            }, pag);
+            }, pag, _prepagatoDati(modal, 'cl'));
 
             try {
                 await ENI.API.salvaCliente(dati);
@@ -856,6 +857,7 @@ ENI.Modules.Clienti = (function() {
                     _infoRow('Scadenza', ENI.Fatturazione.Scadenza.descrivi(cliente.modalita_pagamento_fattura)) +
                     (cliente.rif_amministrazione ? _infoRow('Rif. amministrazione', cliente.rif_amministrazione) : '') +
                     (cliente.applica_monofase ? _infoRow('Monofase', 'Attivo') : '') +
+                    (cliente.prepagato ? _infoRow('Prepagato: credito rimasto', '<strong id="cl-credito">...</strong>', true) : '') +
                     (cliente.note_fatturazione ? _infoRow('Note fatturazione', cliente.note_fatturazione) : '') +
                     listinoHtml +
                 '</div>' +
@@ -871,6 +873,16 @@ ENI.Modules.Clienti = (function() {
                   '<button class="btn btn-primary" id="btn-modifica-cliente">Modifica</button>'
                 : '<button class="btn btn-outline" data-modal-close>Chiudi</button>'
         });
+
+        if (cliente.prepagato) {
+            // Le fatture le legge solo l'Admin: agli altri uscirebbe un credito sbagliato
+            var admin = ENI.State.getUserRole() === 'Admin';
+            (admin ? ENI.API.getCreditiPrepagati([cliente]) : Promise.reject()).then(function(crediti) {
+                return ENI.UI.formatValuta(crediti[cliente.id].residuo / 100);
+            }).catch(function() { return admin ? 'non disponibile' : 'visibile solo all\'amministratore'; }).then(function(testo) {
+                modal.querySelector('#cl-credito').textContent = testo;
+            });
+        }
 
         if (canWrite) {
             modal.querySelector('#btn-modifica-cliente').addEventListener('click', function() {
@@ -890,6 +902,25 @@ ENI.Modules.Clienti = (function() {
                 }
             });
         }
+    }
+
+    // Prepagato: interruttore e credito con cui si parte (p = prefisso dei campi)
+    function _prepagatoHtml(c, p) {
+        return '<div class="form-row" style="align-items:flex-end;">' +
+            '<label class="form-check" style="flex:1;margin-bottom:1rem;"><input type="checkbox" id="' + p + '-prepagato"' + (c.prepagato ? ' checked' : '') + '> Cliente prepagato</label>' +
+            '<div class="form-group" style="flex:1;"><label class="form-label">Credito di partenza \u20AC</label>' +
+                '<input type="number" class="form-input" id="' + p + '-prep-saldo" step="0.01" min="0" value="' + (Number(c.prepagato_saldo_iniziale) || '') + '" placeholder="0,00"></div>' +
+            '<div class="form-group" style="flex:1;"><label class="form-label">Letto il</label>' +
+                '<input type="date" class="form-input" id="' + p + '-prep-data" value="' + (c.prepagato_saldo_data || '') + '"></div>' +
+        '</div>';
+    }
+
+    function _prepagatoDati(modal, p) {
+        return {
+            prepagato: modal.querySelector('#' + p + '-prepagato').checked,
+            prepagato_saldo_iniziale: Math.max(parseFloat(modal.querySelector('#' + p + '-prep-saldo').value) || 0, 0),
+            prepagato_saldo_data: modal.querySelector('#' + p + '-prep-data').value || null
+        };
     }
 
     function _infoRow(label, value, raw) {
@@ -993,6 +1024,7 @@ ENI.Modules.Clienti = (function() {
                 '<div class="form-row">' +
                     '<label class="form-check" style="margin-top:0.5rem;"><input type="checkbox" id="mod-monofase"' + (c.applica_monofase ? ' checked' : '') + '> Applica coefficiente monofase</label>' +
                 '</div>' +
+                _prepagatoHtml(c, 'mod') +
                 _vociRicorrentiSectionHtml(c.voci_ricorrenti_fattura) +
                 '<div class="form-group mt-3"><label class="form-label">Note fatturazione</label>' +
                     '<textarea class="form-textarea" id="mod-note-fatt" rows="2">' + ENI.UI.escapeHtml(c.note_fatturazione || '') + '</textarea></div>' +
@@ -1073,7 +1105,7 @@ ENI.Modules.Clienti = (function() {
                 applica_monofase: modal.querySelector('#mod-monofase').checked,
                 note_fatturazione: modal.querySelector('#mod-note-fatt').value.trim() || null,
                 voci_ricorrenti_fattura: vociHelper.readAll()
-            }, pag);
+            }, pag, _prepagatoDati(modal, 'mod'));
 
             try {
                 await ENI.API.aggiornaCliente(c.id, dati);

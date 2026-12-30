@@ -174,7 +174,7 @@ ENI.Fatturazione.Elenco = (function() {
                 ' <span title="Email inviata il ' + _fmtData(f.email_inviata_at) + '" style="color:var(--success,#198754);">✉</span>' : '';
             return '<tr data-id="' + f.id + '">' +
                 checkboxCell +
-                '<td><strong>' + ENI.UI.escapeHtml(f.numero_formattato) + '</strong>' + emailBadge + '</td>' +
+                '<td><strong>' + ENI.UI.escapeHtml(f.numero_formattato) + '</strong>' + (f.acconto ? ' <span class="text-xs text-muted">(ricarica)</span>' : '') + emailBadge + '</td>' +
                 '<td>' + _fmtData(f.data_emissione) + '</td>' +
                 '<td>' + ENI.UI.escapeHtml(cli) + cliBadge + '</td>' +
                 '<td>' + (f.tipo_documento === 'RICEVUTA' ? 'Ricevuta' : 'Fattura') + ' <span class="text-xs text-muted">(' + (f.tipo === 'MANUALE' ? 'Man.' : 'ENI') + ')</span></td>' +
@@ -602,7 +602,7 @@ ENI.Fatturazione.Elenco = (function() {
                     '<div class="form-group" style="flex:1;"><input type="text" class="form-input mfr-um" value="' + ENI.UI.escapeHtml(r.unita_misura || 'pz') + '"></div>' +
                     '<div class="form-group" style="flex:1;"><input type="number" class="form-input mfr-prezzo" value="' + r.prezzo_unitario + '" step="0.0001"></div>' +
                     '<div class="form-group" style="flex:1;"><select class="form-select mfr-cat">' +
-                        ['CARBURANTE','LAVAGGIO','ACCESSORIO','ALTRO'].map(function(c) { return '<option value="' + c + '"' + (r.categoria === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
+                        ['CARBURANTE','LAVAGGIO','ACCESSORIO','ALTRO'].concat(r.categoria === 'ACCONTO' ? ['ACCONTO'] : []).map(function(c) { return '<option value="' + c + '"' + (r.categoria === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') +
                     '</select></div>' +
                     '<button type="button" class="btn btn-danger btn-sm mfr-del" style="margin-bottom:0.75rem;">&times;</button>' +
                 '</div>';

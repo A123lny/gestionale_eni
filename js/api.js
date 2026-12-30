@@ -2815,6 +2815,22 @@ ENI.API = (function() {
         });
     }
 
+    // Credito rimasto ai clienti prepagati: { idCliente: credito } (vedi js/lib/prepagati.js)
+    async function getCreditiPrepagati(clienti) {
+        var prepagati = clienti.filter(function(c) { return c.prepagato; });
+        if (!prepagati.length) return {};
+        var r = await getClient().from('fatture')
+            .select('cliente_id, numero, numero_formattato, data_emissione, stato, totale, acconto, righe:fatture_righe(categoria, importo)')
+            .in('cliente_id', prepagati.map(function(c) { return c.id; }))
+            .gte('anno', 2027);
+        if (r.error) throw new Error(r.error.message);
+        var res = {};
+        prepagati.forEach(function(c) {
+            res[c.id] = ENI.Prepagati.credito(c, r.data.filter(function(f) { return f.cliente_id === c.id; }));
+        });
+        return res;
+    }
+
     async function salvaFattura(fattura, righe, movimenti) {
         fattura.utente_creazione = ENI.State.getUserId();
 
@@ -2942,6 +2958,7 @@ ENI.API = (function() {
             modalita_pagamento: f.modalita_pagamento,
             iban_beneficiario: f.iban_beneficiario,
             stato: 'EMESSA',
+            acconto: !!f.acconto,
             note: f.note,
             rif_amministrazione: f.rif_amministrazione,
             import_eni_log_id: f.import_eni_log_id
@@ -3488,6 +3505,7 @@ ENI.API = (function() {
         getFatturaCompleta: getFatturaCompleta,
         getFatturePerExport: getFatturePerExport,
         getFattureApertePrima: getFattureApertePrima,
+        getCreditiPrepagati: getCreditiPrepagati,
         salvaFattura: salvaFattura,
         aggiornaStatoFattura: aggiornaStatoFattura,
         annullaFattura: annullaFattura,
