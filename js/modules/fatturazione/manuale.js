@@ -505,7 +505,15 @@ ENI.Fatturazione.Manuale = (function() {
         }
     }
 
+    // Un doppio clic non deve creare due documenti
+    var _inSalvataggio = false;
     async function _salva(stato) {
+        if (_inSalvataggio) return;
+        _inSalvataggio = true;
+        try { await _salvaDocumento(stato); } finally { _inSalvataggio = false; }
+    }
+
+    async function _salvaDocumento(stato) {
         _puliscErrore();   // ogni tentativo riparte pulito
         var occasionale = _isOccasionale();
         var occNome = occasionale ? document.getElementById('fatt-m-occ-nome').value.trim() : '';

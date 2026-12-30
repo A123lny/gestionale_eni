@@ -705,7 +705,7 @@ ENI.Fatturazione.Elenco = (function() {
             });
         }
 
-        modal.querySelector('#btn-salva-mod-fatt').addEventListener('click', async function() {
+        ENI.UI.unClicAllaVolta(modal.querySelector('#btn-salva-mod-fatt'), async function() {
             var dati = {
                 data_scadenza: modal.querySelector('#mod-fatt-scad').value || null,
                 modalita_pagamento: modal.querySelector('#mod-fatt-modpag').value || null,

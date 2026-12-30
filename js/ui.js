@@ -241,6 +241,16 @@ ENI.UI = (function() {
         return timeStr.substring(0, 5);
     }
 
+    // Collega un'azione a un pulsante ignorando i clic finche' non ha finito. Senza,
+    // un doppio clic su "Salva modifiche" ha scritto due volte le righe di una fattura.
+    function unClicAllaVolta(btn, azione) {
+        btn.addEventListener('click', async function() {
+            if (btn.disabled) return;
+            btn.disabled = true;
+            try { await azione(); } finally { btn.disabled = false; }
+        });
+    }
+
     function oggiISO() {
         var d = new Date();
         return d.getFullYear() + '-' +
@@ -365,6 +375,7 @@ ENI.UI = (function() {
         formatDataOra: formatDataOra,
         formatOra: formatOra,
         oggiISO: oggiISO,
+        unClicAllaVolta: unClicAllaVolta,
         oraCorrente: oraCorrente,
         badge: badge,
         badgeStato: badgeStato,

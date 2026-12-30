@@ -2922,7 +2922,8 @@ ENI.API = (function() {
         if (result.error) throw new Error(result.error.message);
 
         if (righe) {
-            await getClient().from('fatture_righe').delete().eq('fattura_id', id);
+            var canc = await getClient().from('fatture_righe').delete().eq('fattura_id', id);
+            if (canc.error) throw new Error(canc.error.message);
             if (righe.length) {
                 var righeConId = righe.map(function(r, i) {
                     return Object.assign({}, r, { fattura_id: id, ordine: r.ordine != null ? r.ordine : i });
