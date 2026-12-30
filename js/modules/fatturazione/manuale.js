@@ -556,7 +556,7 @@ ENI.Fatturazione.Manuale = (function() {
         try {
             var etichetta = _labelDoc() === 'ricevuta' ? 'Ricevuta' : 'Fattura';
             var f = await ENI.API.salvaFattura(fattura, righe, null);
-            ENI.UI.toast(etichetta + ' ' + f.numero_formattato + ' ' + (stato === 'BOZZA' ? 'salvata come bozza' : 'emessa'), 'success');
+            ENI.UI.toast(etichetta + (f.numero ? ' ' + f.numero_formattato : '') + ' ' + (stato === 'BOZZA' ? 'salvata come bozza' : 'emessa'), 'success');
 
             // Se emessa, genera PDF
             if (stato === 'EMESSA') {

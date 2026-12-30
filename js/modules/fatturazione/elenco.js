@@ -294,10 +294,10 @@ ENI.Fatturazione.Elenco = (function() {
         // Emetti singola bozza
         document.querySelectorAll('.btn-emetti').forEach(function(b) {
             b.addEventListener('click', async function() {
-                if (!await ENI.UI.confirm('Emettere questo documento? Una volta emesso il numero sar\u00e0 definitivo.')) return;
+                if (!await ENI.UI.confirm('Emettere questo documento? Il numero sar\u00e0 definitivo.')) return;
                 try {
-                    await ENI.API.aggiornaStatoFattura(b.dataset.id, 'EMESSA');
-                    ENI.UI.toast('Documento emesso', 'success');
+                    var emesso = await ENI.API.aggiornaStatoFattura(b.dataset.id, 'EMESSA');
+                    ENI.UI.toast('Emesso con il numero ' + emesso.numero_formattato, 'success');
                     _ricarica();
                 } catch(e) { ENI.UI.toast('Errore: ' + e.message, 'danger'); }
             });
@@ -410,10 +410,10 @@ ENI.Fatturazione.Elenco = (function() {
                 var ids = Array.from(sel).map(function(cb) { return cb.dataset.id; });
                 var totale = Array.from(sel).reduce(function(s, cb) { return s + (parseFloat(cb.dataset.totale) || 0); }, 0);
                 var numeri = _fatture.filter(function(f) { return ids.indexOf(f.id) >= 0; })
-                    .map(function(f) { return f.numero_formattato; });
+                    .map(function(f) { return f.numero ? f.numero_formattato : ENI.Utils.intestatario(f).nome; });
                 var preview = numeri.slice(0, 5).join(', ') + (numeri.length > 5 ? ', …e altre ' + (numeri.length - 5) : '');
                 if (!await ENI.UI.confirm('Eliminare ' + ids.length + ' bozze definitivamente?\n\n' +
-                    'Numeri: ' + preview + '\nTotale: € ' + _fmtNum(totale) + '\n\n' +
+                    'Documenti: ' + preview + '\nTotale: € ' + _fmtNum(totale) + '\n\n' +
                     'L\'operazione è irreversibile. Le righe e i movimenti collegati verranno cancellati.')) return;
                 btnBulkDelete.disabled = true;
                 btnBulkDelete.textContent = 'Eliminazione…';
@@ -628,8 +628,9 @@ ENI.Fatturazione.Elenco = (function() {
                 '</select></div>';
         }
 
+        // Dal 2027 il numero lo assegna il database all'emissione: a mano non si scrive
         var numField = '';
-        if (isBozza) {
+        if (isBozza && f.numero) {
             numField = '<div class="form-group" style="max-width:120px;"><label class="form-label">Numero</label>' +
                 '<input type="number" class="form-input" id="mod-fatt-numero" value="' + (f.numero || '') + '" min="1"></div>';
         }
